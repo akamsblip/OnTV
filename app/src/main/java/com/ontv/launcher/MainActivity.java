@@ -5,6 +5,7 @@ import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.net.Uri;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -20,6 +21,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.PopupMenu;
 import android.widget.Toast;
 
 import java.text.SimpleDateFormat;
@@ -44,6 +46,7 @@ public class MainActivity extends Activity {
     private TextView clock;
     private AppAdapter appAdapter;
     private boolean showingSettings = false;
+    private boolean appsExpanded = true;
 
     private static class AppEntry {
         final String label;
@@ -217,7 +220,9 @@ public class MainActivity extends Activity {
             favoritesRow.addView(tile, params);
         }
 
-        TextView heading = text("Все приложения", 19, Color.WHITE, true);
+        TextView heading = text("Все приложения  ▾", 19, Color.WHITE, true);
+        heading.setFocusable(true);
+        heading.setClickable(true);
         LinearLayout.LayoutParams headingParams = new LinearLayout.LayoutParams(-1, -2);
         headingParams.topMargin = dp(10);
         headingParams.bottomMargin = dp(8);
@@ -233,6 +238,18 @@ public class MainActivity extends Activity {
         appGrid.setClipChildren(false);
         appGrid.setClipToPadding(false);
         root.addView(appGrid, new LinearLayout.LayoutParams(-1, 0, 1));
+        appGrid.setVisibility(appsExpanded ? View.VISIBLE : View.GONE);
+        heading.setText(appsExpanded ? "Все приложения  ▾" : "Все приложения  ▸");
+        heading.setOnClickListener(v -> {
+            appsExpanded = !appsExpanded;
+            heading.setText(appsExpanded ? "Все приложения  ▾" : "Все приложения  ▸");
+            appGrid.setVisibility(appsExpanded ? View.VISIBLE : View.GONE);
+            if (appsExpanded && !apps.isEmpty()) appGrid.requestFocus();
+        });
+        heading.setOnFocusChangeListener((v, focused) -> {
+            v.setBackground(rounded(focused ? TILE_FOCUSED : BG, 8));
+            v.setPadding(dp(7), dp(4), dp(7), dp(4));
+        });
 
         TextView footer = text(
                 "OK — открыть    •    Долгое нажатие OK — избранное    •    MENU — настройки",
@@ -313,14 +330,21 @@ public class MainActivity extends Activity {
             v.animate().scaleX(focused ? 1.12f : 1f)
                     .scaleY(focused ? 1.12f : 1f).setDuration(100).start();
             v.setElevation(focused ? dp(12) : dp(1));
-            v.setBackground(rounded(focused ? TILE_FOCUSED : TILE, 15));
+            GradientDrawable focusedBg = rounded(focused ? TILE_FOCUSED : TILE, 15);
+            if (focused) focusedBg.setStroke(dp(2), Color.rgb(120, 205, 255));
+            v.setBackground(focusedBg);
         });
         tile.setOnClickListener(v -> launch(app));
         tile.setOnLongClickListener(v -> {
-            toggleFavorite(app.packageName);
+            showAppActions(v, app);
             return true;
         });
         tile.setOnKeyListener((v, keyCode, event) -> {
+            if ((keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER)
+                    && event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() >= 1) {
+                if (event.getRepeatCount() == 1) showAppActions(v, app);
+                return true;
+            }
             if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
             int target = -1;
             int position = apps.indexOf(app);
@@ -347,6 +371,42 @@ public class MainActivity extends Activity {
             return true;
         });
         return tile;
+    }
+
+
+    private void showAppActions(View anchor, AppEntry app) {
+        PopupMenu menu = new PopupMenu(this, anchor);
+        menu.getMenu().add("Открыть").setOnMenuItemClickListener(item -> {
+            launch(app);
+            return true;
+        });
+        menu.getMenu().add(favoritePackages.contains(app.packageName)
+                ? "Убрать из избранного" : "Добавить в избранное")
+                .setOnMenuItemClickListener(item -> {
+                    toggleFavorite(app.packageName);
+                    return true;
+                });
+        menu.getMenu().add("Информация о приложении").setOnMenuItemClickListener(item -> {
+            try {
+                Intent info = new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:" + app.packageName));
+                startActivity(info);
+            } catch (Exception e) {
+                Toast.makeText(this, "Не удалось открыть информацию", Toast.LENGTH_SHORT).show();
+            }
+            return true;
+        });
+        menu.getMenu().add("Удалить").setOnMenuItemClickListener(item -> {
+            try {
+                Intent uninstall = new Intent(Intent.ACTION_DELETE,
+                        Uri.parse("package:" + app.packageName));
+                startActivity(uninstall);
+            } catch (Exception e) {
+                Toast.makeText(this, "Удаление недоступно", Toast.LENGTH_SHORT).show();
+            }
+            return true;
+        });
+        menu.show();
     }
 
     private void toggleFavorite(String packageName) {

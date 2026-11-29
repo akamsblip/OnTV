@@ -1,7 +1,9 @@
 package com.ontv.launcher;
 
 import android.app.Activity;
+import android.content.ComponentName;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Color;
@@ -14,7 +16,10 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import android.widget.GridView;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -23,22 +28,36 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Date;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 public class MainActivity extends Activity {
+    private static final String PREFS = "ontv_preferences";
+    private static final String KEY_FAVORITES = "favorite_packages";
+    private static final int BG = Color.rgb(10, 13, 20);
+    private static final int TILE = Color.rgb(24, 30, 42);
+    private static final int TILE_FOCUSED = Color.rgb(39, 87, 112);
+
     private final List<AppEntry> apps = new ArrayList<>();
-    private GridView grid;
+    private final LinkedHashSet<String> favoritePackages = new LinkedHashSet<>();
+    private GridView appGrid;
     private TextView clock;
-    private AppAdapter adapter;
+    private AppAdapter appAdapter;
+    private boolean showingSettings = false;
 
     private static class AppEntry {
-        String label;
-        String packageName;
-        android.graphics.drawable.Drawable icon;
-        AppEntry(String label, String packageName, android.graphics.drawable.Drawable icon) {
+        final String label;
+        final String packageName;
+        final String activityName;
+        final android.graphics.drawable.Drawable icon;
+
+        AppEntry(String label, String packageName, String activityName,
+                 android.graphics.drawable.Drawable icon) {
             this.label = label;
             this.packageName = packageName;
+            this.activityName = activityName;
             this.icon = icon;
         }
     }
@@ -46,13 +65,15 @@ public class MainActivity extends Activity {
     @Override
     public void onCreate(Bundle state) {
         super.onCreate(state);
-        getWindow().setStatusBarColor(Color.rgb(10, 13, 20));
-        getWindow().setNavigationBarColor(Color.rgb(10, 13, 20));
-        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN
-                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
-        buildUi();
+        getWindow().setStatusBarColor(BG);
+        getWindow().setNavigationBarColor(BG);
+        getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        loadFavorites();
         loadApps();
+        buildHome();
     }
 
     private int dp(float value) {
@@ -75,84 +96,349 @@ public class MainActivity extends Activity {
         return v;
     }
 
-    private void buildUi() {
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(42), dp(28), dp(42), dp(24));
-        root.setBackgroundColor(Color.rgb(10, 13, 20));
-        setContentView(root);
-
-        LinearLayout top = new LinearLayout(this);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        top.setOrientation(LinearLayout.HORIZONTAL);
-        root.addView(top, new LinearLayout.LayoutParams(-1, dp(62)));
-
-        TextView brand = text("OnTV", 29, Color.WHITE, true);
-        top.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
-        clock = text("", 17, Color.rgb(180, 190, 207), false);
-        top.addView(clock);
-        updateClock();
-
-        TextView heading = text("Приложения", 21, Color.WHITE, true);
-        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(-1, -2);
-        hp.topMargin = dp(28);
-        hp.bottomMargin = dp(16);
-        root.addView(heading, hp);
-
-        grid = new GridView(this);
-        grid.setNumColumns(5);
-        grid.setHorizontalSpacing(dp(16));
-        grid.setVerticalSpacing(dp(16));
-        grid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
-        grid.setSelector(android.R.color.transparent);
-        grid.setFocusable(true);
-        grid.setFocusableInTouchMode(true);
-        root.addView(grid, new LinearLayout.LayoutParams(-1, 0, 1));
-
-        TextView footer = text("OK — открыть    •    BACK — выход из меню", 12,
-                Color.rgb(105, 117, 137), false);
-        LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(-1, dp(28));
-        fp.topMargin = dp(10);
-        root.addView(footer, fp);
+    private void loadFavorites() {
+        favoritePackages.clear();
+        String saved = getSharedPreferences(PREFS, MODE_PRIVATE)
+                .getString(KEY_FAVORITES, "");
+        if (saved == null || saved.trim().isEmpty()) return;
+        for (String item : saved.split("\\n")) {
+            String pkg = item.trim();
+            if (!pkg.isEmpty()) favoritePackages.add(pkg);
+        }
     }
 
-    private void updateClock() {
-        if (clock != null) {
-            clock.setText(new SimpleDateFormat("EEE, d MMM  •  HH:mm", Locale.getDefault()).format(new Date()));
-            clock.postDelayed(this::updateClock, 30000);
+    private void saveFavorites() {
+        StringBuilder value = new StringBuilder();
+        for (String pkg : favoritePackages) {
+            if (value.length() > 0) value.append('\n');
+            value.append(pkg);
         }
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putString(KEY_FAVORITES, value.toString()).apply();
     }
 
     private void loadApps() {
         apps.clear();
         PackageManager pm = getPackageManager();
+
         Intent leanback = new Intent(Intent.ACTION_MAIN);
         leanback.addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER);
         collect(pm.queryIntentActivities(leanback, 0), pm);
 
-        if (apps.isEmpty()) {
-            Intent launcher = new Intent(Intent.ACTION_MAIN);
-            launcher.addCategory(Intent.CATEGORY_LAUNCHER);
-            collect(pm.queryIntentActivities(launcher, 0), pm);
-        }
+        Intent launcher = new Intent(Intent.ACTION_MAIN);
+        launcher.addCategory(Intent.CATEGORY_LAUNCHER);
+        collect(pm.queryIntentActivities(launcher, 0), pm);
 
-        Collections.sort(apps, Comparator.comparing(a -> a.label.toLowerCase(Locale.getDefault())));
-        adapter = new AppAdapter();
-        grid.setAdapter(adapter);
-        grid.setOnItemClickListener((parent, view, position, id) -> launch(apps.get(position)));
-        if (!apps.isEmpty()) grid.requestFocus();
+        Collections.sort(apps, Comparator.comparing(
+                a -> a.label.toLowerCase(Locale.getDefault())));
     }
 
     private void collect(List<ResolveInfo> results, PackageManager pm) {
         for (ResolveInfo info : results) {
+            if (info.activityInfo == null) continue;
             String pkg = info.activityInfo.packageName;
-            if (pkg.equals(getPackageName())) continue;
-            boolean duplicate = false;
-            for (AppEntry app : apps) if (app.packageName.equals(pkg)) { duplicate = true; break; }
-            if (duplicate) continue;
+            if (pkg.equals(getPackageName()) || findApp(pkg) != null) continue;
             CharSequence label = info.loadLabel(pm);
-            apps.add(new AppEntry(label == null ? pkg : label.toString(), pkg, info.loadIcon(pm)));
+            apps.add(new AppEntry(
+                    label == null ? pkg : label.toString(),
+                    pkg,
+                    info.activityInfo.name,
+                    info.loadIcon(pm)));
         }
+    }
+
+    private AppEntry findApp(String packageName) {
+        for (AppEntry app : apps) {
+            if (app.packageName.equals(packageName)) return app;
+        }
+        return null;
+    }
+
+    private void buildHome() {
+        showingSettings = false;
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(38), dp(18), dp(38), dp(16));
+        root.setBackgroundColor(BG);
+        root.setClipChildren(false);
+        root.setClipToPadding(false);
+        setContentView(root);
+
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        root.addView(top, new LinearLayout.LayoutParams(-1, dp(54)));
+
+        TextView brand = text("OnTV", 29, Color.WHITE, true);
+        top.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
+        clock = text("", 16, Color.rgb(180, 190, 207), false);
+        top.addView(clock);
+        updateClock();
+
+        TextView favoritesTitle = text("Избранное", 19, Color.WHITE, true);
+        LinearLayout.LayoutParams favTitleParams = new LinearLayout.LayoutParams(-1, -2);
+        favTitleParams.topMargin = dp(10);
+        favTitleParams.bottomMargin = dp(9);
+        root.addView(favoritesTitle, favTitleParams);
+
+        HorizontalScrollView favoriteScroll = new HorizontalScrollView(this);
+        favoriteScroll.setHorizontalScrollBarEnabled(false);
+        favoriteScroll.setClipChildren(false);
+        favoriteScroll.setClipToPadding(false);
+        LinearLayout favoritesRow = new LinearLayout(this);
+        favoritesRow.setOrientation(LinearLayout.HORIZONTAL);
+        favoritesRow.setGravity(Gravity.CENTER_VERTICAL);
+        favoritesRow.setClipChildren(false);
+        favoritesRow.setClipToPadding(false);
+        favoriteScroll.addView(favoritesRow);
+        root.addView(favoriteScroll, new LinearLayout.LayoutParams(-1, dp(126)));
+
+        TextView settingsTile = createTile("Настройки", "Настройки OnTV",
+                android.R.drawable.ic_menu_preferences, true);
+        LinearLayout.LayoutParams settingsParams =
+                new LinearLayout.LayoutParams(dp(142), dp(108));
+        settingsParams.rightMargin = dp(13);
+        favoritesRow.addView(settingsTile, settingsParams);
+
+        for (String pkg : favoritePackages) {
+            AppEntry app = findApp(pkg);
+            if (app == null) continue;
+            TextView tile = createTile(app.label, app.packageName, app.icon, false);
+            LinearLayout.LayoutParams params =
+                    new LinearLayout.LayoutParams(dp(142), dp(108));
+            params.rightMargin = dp(13);
+            favoritesRow.addView(tile, params);
+        }
+
+        TextView heading = text("Все приложения", 19, Color.WHITE, true);
+        LinearLayout.LayoutParams headingParams = new LinearLayout.LayoutParams(-1, -2);
+        headingParams.topMargin = dp(10);
+        headingParams.bottomMargin = dp(8);
+        root.addView(heading, headingParams);
+
+        appGrid = new GridView(this);
+        appGrid.setNumColumns(5);
+        appGrid.setHorizontalSpacing(dp(18));
+        appGrid.setVerticalSpacing(dp(18));
+        appGrid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
+        appGrid.setSelector(android.R.color.transparent);
+        appGrid.setFocusable(true);
+        appGrid.setClipChildren(false);
+        appGrid.setClipToPadding(false);
+        root.addView(appGrid, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        TextView footer = text(
+                "OK — открыть    •    Долгое нажатие OK — избранное    •    MENU — настройки",
+                11, Color.rgb(105, 117, 137), false);
+        LinearLayout.LayoutParams footerParams = new LinearLayout.LayoutParams(-1, dp(22));
+        footerParams.topMargin = dp(7);
+        root.addView(footer, footerParams);
+
+        appAdapter = new AppAdapter();
+        appGrid.setAdapter(appAdapter);
+        appGrid.setOnItemClickListener((parent, view, position, id) -> launch(apps.get(position)));
+        if (!favoritePackages.isEmpty() && favoritesRow.getChildCount() > 1) {
+            favoritesRow.getChildAt(0).requestFocus();
+        } else if (!apps.isEmpty()) {
+            appGrid.requestFocus();
+        } else {
+            settingsTile.requestFocus();
+        }
+    }
+
+    private TextView createTile(String title, String subtitle,
+                                android.graphics.drawable.Drawable icon, boolean settingsTile) {
+        TextView tile = text("", 13, Color.WHITE, true);
+        tile.setGravity(Gravity.CENTER);
+        tile.setPadding(dp(7), dp(8), dp(7), dp(7));
+        tile.setBackground(rounded(TILE, 16));
+        tile.setFocusable(true);
+        tile.setClickable(true);
+        tile.setClipToOutline(true);
+
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setGravity(Gravity.CENTER);
+        content.setPadding(dp(3), dp(2), dp(3), dp(2));
+
+        ImageView image = new ImageView(this);
+        if (icon instanceof android.graphics.drawable.Drawable) {
+            image.setImageDrawable(icon);
+        } else {
+            image.setImageResource(android.R.drawable.ic_menu_preferences);
+        }
+        image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        content.addView(image, new LinearLayout.LayoutParams(dp(47), dp(47)));
+
+        TextView label = text(title, 12, Color.WHITE, true);
+        label.setGravity(Gravity.CENTER);
+        label.setMaxLines(2);
+        label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(-1, dp(34));
+        labelParams.topMargin = dp(5);
+        content.addView(label, labelParams);
+
+        // A small invisible text container keeps the tile's content centered without extra dependencies.
+        tile.setText(title);
+        tile.setCompoundDrawablesWithIntrinsicBounds(null, null, null, null);
+        tile.setOnFocusChangeListener((v, focused) -> {
+            v.animate().scaleX(focused ? 1.5f : 1f)
+                    .scaleY(focused ? 1.5f : 1f).setDuration(130).start();
+            v.setElevation(focused ? dp(12) : dp(1));
+            v.setBackground(rounded(focused ? TILE_FOCUSED : TILE, 16));
+        });
+
+        if (settingsTile) {
+            tile.setCompoundDrawablesWithIntrinsicBounds(null,
+                    getDrawable(android.R.drawable.ic_menu_preferences), null, null);
+            tile.setCompoundDrawablePadding(dp(9));
+            tile.setText("⚙\nНастройки");
+            tile.setOnClickListener(v -> buildSettings());
+        } else {
+            AppEntry app = findApp(subtitle);
+            if (app != null) {
+                tile.setCompoundDrawablesWithIntrinsicBounds(null, app.icon, null, null);
+                tile.setCompoundDrawablePadding(dp(7));
+            }
+            tile.setOnClickListener(v -> {
+                AppEntry selected = findApp(subtitle);
+                if (selected != null) launch(selected);
+            });
+            tile.setOnLongClickListener(v -> {
+                toggleFavorite(subtitle);
+                return true;
+            });
+        }
+        return tile;
+    }
+
+    private TextView createGridTile(AppEntry app) {
+        TextView tile = text(app.label, 13, Color.WHITE, true);
+        tile.setGravity(Gravity.CENTER);
+        tile.setPadding(dp(5), dp(7), dp(5), dp(6));
+        tile.setMaxLines(2);
+        tile.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        tile.setBackground(rounded(TILE, 15));
+        tile.setFocusable(true);
+        tile.setClickable(true);
+        tile.setCompoundDrawablesWithIntrinsicBounds(null, app.icon, null, null);
+        tile.setCompoundDrawablePadding(dp(7));
+        tile.setClipToOutline(true);
+        tile.setOnFocusChangeListener((v, focused) -> {
+            v.animate().scaleX(focused ? 1.5f : 1f)
+                    .scaleY(focused ? 1.5f : 1f).setDuration(130).start();
+            v.setElevation(focused ? dp(12) : dp(1));
+            v.setBackground(rounded(focused ? TILE_FOCUSED : TILE, 15));
+        });
+        tile.setOnClickListener(v -> launch(app));
+        tile.setOnLongClickListener(v -> {
+            toggleFavorite(app.packageName);
+            return true;
+        });
+        return tile;
+    }
+
+    private void toggleFavorite(String packageName) {
+        if (favoritePackages.contains(packageName)) {
+            favoritePackages.remove(packageName);
+            Toast.makeText(this, "Удалено из избранного", Toast.LENGTH_SHORT).show();
+        } else {
+            favoritePackages.add(packageName);
+            Toast.makeText(this, "Добавлено в избранное", Toast.LENGTH_SHORT).show();
+        }
+        saveFavorites();
+        buildHome();
+    }
+
+    private void buildSettings() {
+        showingSettings = true;
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(38), dp(22), dp(38), dp(20));
+        root.setBackgroundColor(BG);
+        setContentView(root);
+
+        TextView title = text("Настройки OnTV", 28, Color.WHITE, true);
+        root.addView(title, new LinearLayout.LayoutParams(-1, dp(48)));
+
+        TextView subtitle = text(
+                "Избранное: выберите приложения, которые будут отображаться над общим списком.\n"
+                        + "Настройки всегда остаются в избранном.",
+                14, Color.rgb(165, 176, 194), false);
+        LinearLayout.LayoutParams subtitleParams = new LinearLayout.LayoutParams(-1, dp(54));
+        subtitleParams.bottomMargin = dp(10);
+        root.addView(subtitle, subtitleParams);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(false);
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(list);
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        for (AppEntry app : apps) {
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setPadding(dp(12), dp(6), dp(12), dp(6));
+            row.setBackground(rounded(Color.rgb(18, 23, 33), 12));
+            LinearLayout.LayoutParams rowParams =
+                    new LinearLayout.LayoutParams(-1, dp(64));
+            rowParams.bottomMargin = dp(7);
+            list.addView(row, rowParams);
+
+            ImageView icon = new ImageView(this);
+            icon.setImageDrawable(app.icon);
+            icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            row.addView(icon, new LinearLayout.LayoutParams(dp(42), dp(42)));
+
+            TextView name = text(app.label, 15, Color.WHITE, true);
+            name.setMaxLines(1);
+            name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            name.setPadding(dp(14), 0, dp(10), 0);
+            row.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
+
+            boolean isFavorite = favoritePackages.contains(app.packageName);
+            TextView action = text(isFavorite ? "Убрать" : "Добавить",
+                    13, Color.WHITE, true);
+            action.setGravity(Gravity.CENTER);
+            action.setFocusable(true);
+            action.setClickable(true);
+            action.setPadding(dp(18), dp(9), dp(18), dp(9));
+            action.setBackground(rounded(isFavorite
+                    ? Color.rgb(90, 58, 65) : Color.rgb(39, 87, 112), 10));
+            action.setOnFocusChangeListener((v, focused) -> {
+                v.animate().scaleX(focused ? 1.12f : 1f)
+                        .scaleY(focused ? 1.12f : 1f).setDuration(100).start();
+            });
+            action.setOnClickListener(v -> {
+                if (favoritePackages.contains(app.packageName)) {
+                    favoritePackages.remove(app.packageName);
+                } else {
+                    favoritePackages.add(app.packageName);
+                }
+                saveFavorites();
+                buildSettings();
+            });
+            row.addView(action, new LinearLayout.LayoutParams(dp(116), dp(42)));
+        }
+
+        TextView done = text("Готово  ·  Назад на главный экран", 15, Color.WHITE, true);
+        done.setGravity(Gravity.CENTER);
+        done.setFocusable(true);
+        done.setClickable(true);
+        done.setBackground(rounded(TILE_FOCUSED, 12));
+        LinearLayout.LayoutParams doneParams = new LinearLayout.LayoutParams(-1, dp(48));
+        doneParams.topMargin = dp(12);
+        root.addView(done, doneParams);
+        done.setOnClickListener(v -> buildHome());
+        done.setOnFocusChangeListener((v, focused) -> {
+            v.animate().scaleX(focused ? 1.03f : 1f)
+                    .scaleY(focused ? 1.03f : 1f).setDuration(100).start();
+        });
+        done.requestFocus();
     }
 
     private void launch(AppEntry app) {
@@ -160,7 +446,7 @@ public class MainActivity extends Activity {
         if (intent == null) {
             intent = new Intent(Intent.ACTION_MAIN);
             intent.addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER);
-            intent.setPackage(app.packageName);
+            intent.setComponent(new ComponentName(app.packageName, app.activityName));
         }
         try {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -170,12 +456,39 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void updateClock() {
+        if (clock != null && !showingSettings) {
+            clock.setText(new SimpleDateFormat("EEE, d MMM  •  HH:mm",
+                    Locale.getDefault()).format(new Date()));
+            clock.postDelayed(this::updateClock, 30000);
+        }
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
-        if (grid != null && adapter != null) {
+        if (!showingSettings) {
             loadApps();
+            if (appGrid != null) buildHome();
         }
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (showingSettings) {
+            buildHome();
+        } else {
+            super.onBackPressed();
+        }
+    }
+
+    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (keyCode == KeyEvent.KEYCODE_MENU) {
+            buildSettings();
+            return true;
+        }
+        return super.onKeyDown(keyCode, event);
     }
 
     private class AppAdapter extends BaseAdapter {
@@ -185,44 +498,7 @@ public class MainActivity extends Activity {
 
         @Override
         public View getView(int position, View convertView, ViewGroup parent) {
-            AppEntry app = apps.get(position);
-            LinearLayout tile = new LinearLayout(MainActivity.this);
-            tile.setOrientation(LinearLayout.VERTICAL);
-            tile.setGravity(Gravity.CENTER);
-            tile.setPadding(dp(8), dp(12), dp(8), dp(10));
-            tile.setBackground(rounded(Color.rgb(24, 30, 42), 16));
-            tile.setFocusable(true);
-            tile.setFocusableInTouchMode(false);
-            tile.setClickable(true);
-            tile.setClipToOutline(true);
-
-            android.widget.ImageView icon = new android.widget.ImageView(MainActivity.this);
-            icon.setImageDrawable(app.icon);
-            icon.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
-            tile.addView(icon, new LinearLayout.LayoutParams(dp(54), dp(54)));
-
-            TextView name = text(app.label, 13, Color.WHITE, true);
-            name.setGravity(Gravity.CENTER);
-            name.setMaxLines(2);
-            name.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(-1, dp(38));
-            np.topMargin = dp(9);
-            tile.addView(name, np);
-
-            tile.setOnFocusChangeListener((v, focused) -> {
-                v.animate().scaleX(focused ? 1.06f : 1f).scaleY(focused ? 1.06f : 1f).setDuration(110).start();
-                v.setBackground(rounded(focused ? Color.rgb(39, 87, 112) : Color.rgb(24, 30, 42), 16));
-            });
-            return tile;
+            return createGridTile(apps.get(position));
         }
-    }
-
-    @Override
-    public boolean onKeyDown(int keyCode, KeyEvent event) {
-        if (keyCode == KeyEvent.KEYCODE_MENU) {
-            Toast.makeText(this, "Настройки OnTV появятся в следующей версии", Toast.LENGTH_SHORT).show();
-            return true;
-        }
-        return super.onKeyDown(keyCode, event);
     }
 }

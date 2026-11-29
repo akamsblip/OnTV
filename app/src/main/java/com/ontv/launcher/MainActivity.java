@@ -3,7 +3,6 @@ package com.ontv.launcher;
 import android.app.Activity;
 import android.content.ComponentName;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Color;
@@ -31,7 +30,6 @@ import java.util.Date;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
 
 public class MainActivity extends Activity {
     private static final String PREFS = "ontv_preferences";
@@ -257,29 +255,6 @@ public class MainActivity extends Activity {
         tile.setClickable(true);
         tile.setClipToOutline(true);
 
-        LinearLayout content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setGravity(Gravity.CENTER);
-        content.setPadding(dp(3), dp(2), dp(3), dp(2));
-
-        ImageView image = new ImageView(this);
-        if (icon instanceof android.graphics.drawable.Drawable) {
-            image.setImageDrawable(icon);
-        } else {
-            image.setImageResource(android.R.drawable.ic_menu_preferences);
-        }
-        image.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        content.addView(image, new LinearLayout.LayoutParams(dp(47), dp(47)));
-
-        TextView label = text(title, 12, Color.WHITE, true);
-        label.setGravity(Gravity.CENTER);
-        label.setMaxLines(2);
-        label.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(-1, dp(34));
-        labelParams.topMargin = dp(5);
-        content.addView(label, labelParams);
-
-        // A small invisible text container keeps the tile's content centered without extra dependencies.
         tile.setText(title);
         tile.setCompoundDrawablesWithIntrinsicBounds(null, null, null, null);
         tile.setOnFocusChangeListener((v, focused) -> {
@@ -378,6 +353,7 @@ public class MainActivity extends Activity {
         scroll.addView(list);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
+        TextView firstFavoriteAction = null;
         for (AppEntry app : apps) {
             LinearLayout row = new LinearLayout(this);
             row.setGravity(Gravity.CENTER_VERTICAL);
@@ -423,6 +399,7 @@ public class MainActivity extends Activity {
                 buildSettings();
             });
             row.addView(action, new LinearLayout.LayoutParams(dp(116), dp(42)));
+            if (firstFavoriteAction == null) firstFavoriteAction = action;
         }
 
         TextView done = text("Готово  ·  Назад на главный экран", 15, Color.WHITE, true);
@@ -438,7 +415,8 @@ public class MainActivity extends Activity {
             v.animate().scaleX(focused ? 1.03f : 1f)
                     .scaleY(focused ? 1.03f : 1f).setDuration(100).start();
         });
-        done.requestFocus();
+        if (firstFavoriteAction != null) firstFavoriteAction.requestFocus();
+        else done.requestFocus();
     }
 
     private void launch(AppEntry app) {

@@ -85,6 +85,14 @@ public class MainActivity extends Activity {
         return d;
     }
 
+    private android.graphics.drawable.Drawable fixedIcon(
+            android.graphics.drawable.Drawable source, int sizeDp) {
+        android.graphics.drawable.Drawable icon = source.mutate();
+        int size = dp(sizeDp);
+        icon.setBounds(0, 0, size, size);
+        return icon;
+    }
+
     private TextView text(String value, float size, int color, boolean bold) {
         TextView v = new TextView(this);
         v.setText(value);
@@ -265,15 +273,16 @@ public class MainActivity extends Activity {
         });
 
         if (settingsTile) {
-            tile.setCompoundDrawablesWithIntrinsicBounds(null,
-                    getDrawable(android.R.drawable.ic_menu_preferences), null, null);
+            tile.setCompoundDrawables(null,
+                    fixedIcon(getDrawable(android.R.drawable.ic_menu_preferences), 48),
+                    null, null);
             tile.setCompoundDrawablePadding(dp(9));
             tile.setText("⚙\nНастройки");
             tile.setOnClickListener(v -> buildSettings());
         } else {
             AppEntry app = findApp(subtitle);
             if (app != null) {
-                tile.setCompoundDrawablesWithIntrinsicBounds(null, app.icon, null, null);
+                tile.setCompoundDrawables(null, fixedIcon(app.icon, 48), null, null);
                 tile.setCompoundDrawablePadding(dp(7));
             }
             tile.setOnClickListener(v -> {
@@ -297,7 +306,7 @@ public class MainActivity extends Activity {
         tile.setBackground(rounded(TILE, 15));
         tile.setFocusable(true);
         tile.setClickable(true);
-        tile.setCompoundDrawablesWithIntrinsicBounds(null, app.icon, null, null);
+        tile.setCompoundDrawables(null, fixedIcon(app.icon, 48), null, null);
         tile.setCompoundDrawablePadding(dp(7));
         tile.setClipToOutline(true);
         tile.setOnFocusChangeListener((v, focused) -> {
@@ -393,7 +402,7 @@ public class MainActivity extends Activity {
 
             ImageView icon = new ImageView(this);
             icon.setImageDrawable(app.icon);
-            icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            icon.setScaleType(ImageView.ScaleType.FIT_XY);
             row.addView(icon, new LinearLayout.LayoutParams(dp(42), dp(42)));
 
             TextView name = text(app.label, 15, Color.WHITE, true);

@@ -258,8 +258,8 @@ public class MainActivity extends Activity {
         tile.setText(title);
         tile.setCompoundDrawablesWithIntrinsicBounds(null, null, null, null);
         tile.setOnFocusChangeListener((v, focused) -> {
-            v.animate().scaleX(focused ? 1.5f : 1f)
-                    .scaleY(focused ? 1.5f : 1f).setDuration(130).start();
+            v.animate().scaleX(focused ? 1.12f : 1f)
+                    .scaleY(focused ? 1.12f : 1f).setDuration(100).start();
             v.setElevation(focused ? dp(12) : dp(1));
             v.setBackground(rounded(focused ? TILE_FOCUSED : TILE, 16));
         });
@@ -301,14 +301,40 @@ public class MainActivity extends Activity {
         tile.setCompoundDrawablePadding(dp(7));
         tile.setClipToOutline(true);
         tile.setOnFocusChangeListener((v, focused) -> {
-            v.animate().scaleX(focused ? 1.5f : 1f)
-                    .scaleY(focused ? 1.5f : 1f).setDuration(130).start();
+            v.animate().scaleX(focused ? 1.12f : 1f)
+                    .scaleY(focused ? 1.12f : 1f).setDuration(100).start();
             v.setElevation(focused ? dp(12) : dp(1));
             v.setBackground(rounded(focused ? TILE_FOCUSED : TILE, 15));
         });
         tile.setOnClickListener(v -> launch(app));
         tile.setOnLongClickListener(v -> {
             toggleFavorite(app.packageName);
+            return true;
+        });
+        tile.setOnKeyListener((v, keyCode, event) -> {
+            if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+            int target = -1;
+            int position = apps.indexOf(app);
+            if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT && position % 5 > 0) {
+                target = position - 1;
+            } else if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+                    && position % 5 < 4 && position + 1 < apps.size()) {
+                target = position + 1;
+            } else if (keyCode == KeyEvent.KEYCODE_DPAD_UP && position >= 5) {
+                target = position - 5;
+            } else if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN
+                    && position + 5 < apps.size()) {
+                target = position + 5;
+            }
+            if (target < 0) return false;
+            final int nextPosition = target;
+            appGrid.smoothScrollToPosition(nextPosition);
+            appGrid.post(() -> {
+                int childIndex = nextPosition - appGrid.getFirstVisiblePosition();
+                View child = appGrid.getChildAt(childIndex);
+                if (child != null) child.requestFocus();
+                else appGrid.setSelection(nextPosition);
+            });
             return true;
         });
         return tile;

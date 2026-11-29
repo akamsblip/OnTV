@@ -193,7 +193,7 @@ public class MainActivity extends Activity {
         root.addView(favoriteScroll, new LinearLayout.LayoutParams(-1, dp(126)));
 
         TextView settingsTile = createTile("Настройки", "Настройки OnTV",
-                android.R.drawable.ic_menu_preferences, true);
+                getDrawable(android.R.drawable.ic_menu_preferences), true);
         LinearLayout.LayoutParams settingsParams =
                 new LinearLayout.LayoutParams(dp(142), dp(108));
         settingsParams.rightMargin = dp(13);
